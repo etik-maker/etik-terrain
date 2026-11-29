@@ -1,5 +1,7 @@
 package nc.etik.terrain;
 
+import nc.etik.terrain.core.Crs;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -64,6 +66,9 @@ final class SurveyUi {
 
         /** Demande les autorisations nécessaires à la trace (notifications) puis relance l'action. */
         boolean ensureTrackPermissions(Runnable then);
+
+        /** Système de coordonnées du plan ouvert (ou celui du territoire à cette longitude). */
+        nc.etik.terrain.core.Crs crs(double lon);
     }
 
     private final Activity act;
@@ -366,6 +371,9 @@ final class SurveyUi {
     private void buildExport(boolean[] checked, boolean withPhotos, boolean saveAs) {
         nc.etik.terrain.core.DxfExport e = new nc.etik.terrain.core.DxfExport();
         e.planName = overlayPlanName();
+        e.appName = act.getString(R.string.app_name);
+        Crs crsExp = host.crs(host.map() != null ? host.map().getCameraPosition().target.getLongitude() : 0);
+        e.crsName = crsExp.nom + " (EPSG:" + crsExp.epsg + ")";
         try (InputStream in = act.getAssets().open("modele_r2000.dxf")) {
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
             byte[] b = new byte[16384];
@@ -386,7 +394,9 @@ final class SurveyUi {
             e.dossiers.add(ed);
             for (SurveyStore.Point p : d.points) {
                 nc.etik.terrain.core.DxfExport.Pt q = new nc.etik.terrain.core.DxfExport.Pt();
-                q.dossier = d.nom; q.num = p.num; q.x = p.x; q.y = p.y; q.z = p.z; q.acc = p.acc;
+                double[] pxy = new double[2];
+                host.crs(p.lon).fromLonLat(p.lon, p.lat, pxy); // toujours dans le système du plan
+                q.dossier = d.nom; q.num = p.num; q.x = pxy[0]; q.y = pxy[1]; q.z = p.z; q.acc = p.acc;
                 q.source = p.source; q.code = p.code; q.note = p.note; q.date = p.date;
                 for (String ph : p.photos) q.photos.add(store.photoFile(ph));
                 e.points.add(q);
@@ -398,7 +408,7 @@ final class SurveyUi {
                 q.dossier = d.nom; q.nom = t.nom; q.debut = t.debut;
                 double[] xy = new double[2];
                 for (double[] r : store.readTrace(t)) {
-                    LambertNC.fromLonLat(r[1], r[0], xy);
+                    host.crs(r[1]).fromLonLat(r[1], r[0], xy);
                     q.xyz.add(new double[]{xy[0], xy[1], r[2]});
                 }
                 e.traces.add(q);
@@ -445,7 +455,7 @@ final class SurveyUi {
                     i.setType("application/zip");
                     i.putExtra(Intent.EXTRA_STREAM, uri);
                     i.putExtra(Intent.EXTRA_SUBJECT, "Levés " + e.planName + " – " + msg);
-                    i.putExtra(Intent.EXTRA_TEXT, "Export ETIK Terrain : " + msg + ". DXF en Lambert NC (RGNC91-93), CSV et photos.");
+                    i.putExtra(Intent.EXTRA_TEXT, "Export " + e.appName + " : " + msg + ". DXF en " + e.crsName + ", CSV et photos.");
                     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     act.startActivity(Intent.createChooser(i, "Envoyer l'export (" + msg + ")"));
                 }
@@ -685,7 +695,7 @@ final class SurveyUi {
             p.lat = l.getLatitude();
             p.lon = l.getLongitude();
             double[] xy = new double[2];
-            LambertNC.fromLonLat(p.lon, p.lat, xy);
+            host.crs(p.lon).fromLonLat(p.lon, p.lat, xy);
             p.x = xy[0];
             p.y = xy[1];
             if (l.hasAltitude()) p.z = l.getAltitude();
@@ -710,7 +720,7 @@ final class SurveyUi {
         p.lat = c.getLatitude();
         p.lon = c.getLongitude();
         double[] xy = new double[2];
-        LambertNC.fromLonLat(p.lon, p.lat, xy);
+        host.crs(p.lon).fromLonLat(p.lon, p.lat, xy);
         p.x = xy[0];
         p.y = xy[1];
         p.source = "Plan";

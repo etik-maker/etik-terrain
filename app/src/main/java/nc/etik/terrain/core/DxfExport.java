@@ -51,6 +51,9 @@ public final class DxfExport {
     public final List<Pt> points = new ArrayList<>();
     public final List<Tr> traces = new ArrayList<>();
     public String planName = "";
+    /** Nom de l'appli et système de coordonnées, pour le LISEZMOI. */
+    public String appName = "ETIK Terrain";
+    public String crsName = "RGNC91-93 / Lambert Nouvelle-Calédonie (EPSG:3163)";
     /** Taille du symbole de point (m) et hauteur des textes (m). */
     public double symbol = 0.5, textHeight = 1.0;
 
@@ -426,9 +429,9 @@ public final class DxfExport {
 
     private String readme(boolean withPhotos) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Export ETIK Terrain – ").append(planName).append("\r\n");
+        sb.append("Export ").append(appName).append(" – ").append(planName).append("\r\n");
         sb.append(new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(new Date())).append("\r\n\r\n");
-        sb.append("Releves.dxf : coordonnées RGNC91-93 / Lambert Nouvelle-Calédonie (EPSG:3163), en mètres.\r\n");
+        sb.append("Releves.dxf : coordonnées ").append(crsName).append(", en mètres (système du plan importé).\r\n");
         sb.append("  Insérer en XREF ou copier dans le plan : les levés tombent à leur place sans recalage.\r\n");
         sb.append("  Calques par dossier : _PT points (bloc RELEVE_POINT : numéro et note affichés ; attributs cachés CODE, DATE, Z,\r\n");
         sb.append("  PRECISION, SOURCE, DOSSIER, PHOTOS), _PH photos (images liées au dossier Photos, avec un repère vers le point),\r\n");

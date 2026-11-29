@@ -20,6 +20,12 @@ public final class PlanBuilder implements GeometrySink {
     }
 
     private boolean originSet;
+    private Crs crs = Crs.LAMBERT_NC;
+
+    /** Système de coordonnées du dessin (à fixer avant toute géométrie). */
+    public void setCrs(Crs c) {
+        crs = c;
+    }
     private double ox, oy, omx, omy;
     private final double[] tmp = new double[2];
     private final Map<StyleKey, FloatBuf> segs = new HashMap<>();
@@ -49,11 +55,11 @@ public final class PlanBuilder implements GeometrySink {
     private final List<PlanData.Poly> polys = new ArrayList<>();
     private final Map<Integer, Integer> layerCounts = new HashMap<>();
 
-    /** Origine en Lambert NC (centre de l'emprise du dessin de préférence). */
+    /** Origine en coordonnées du plan (centre de l'emprise du dessin de préférence). */
     public void setOrigin(double x, double y) {
         ox = x;
         oy = y;
-        LambertNC.toMercator(x, y, tmp);
+        crs.toMercator(x, y, tmp);
         omx = tmp[0];
         omy = tmp[1];
         originSet = true;
@@ -61,7 +67,7 @@ public final class PlanBuilder implements GeometrySink {
 
     private void local(double x, double y, float[] out, int idx) {
         if (!originSet) setOrigin(x, y);
-        LambertNC.toMercator(x, y, tmp);
+        crs.toMercator(x, y, tmp);
         out[idx] = (float) (tmp[0] - omx);
         out[idx + 1] = (float) (tmp[1] - omy);
     }
@@ -71,7 +77,7 @@ public final class PlanBuilder implements GeometrySink {
     private double mercScale() {
         if (mercK == 0) {
             double[] o = new double[2];
-            LambertNC.toLonLat(ox, oy, o);
+            crs.toLonLat(ox, oy, o);
             mercK = 1 / Math.cos(Math.toRadians(o[1]));
         }
         return mercK;
@@ -167,6 +173,7 @@ public final class PlanBuilder implements GeometrySink {
         PlanData p = new PlanData();
         p.name = name;
         p.geoSystem = parser.geoSystem;
+        p.crs = crs.epsg;
         p.originMx = omx;
         p.originMy = omy;
         p.originX = ox;

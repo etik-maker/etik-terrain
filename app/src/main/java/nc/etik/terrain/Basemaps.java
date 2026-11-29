@@ -15,6 +15,8 @@ final class Basemaps {
 
     static final class Fond {
         String id, nom, url, attribution, couleur;
+        /** Fonds calculés par l'appli : source « tefenua » ou « google ». */
+        String source = "", couche = "", motsCles = "", mapType = "";
         int maxzoom;
         boolean dark, horsLigne;
     }
@@ -39,6 +41,12 @@ final class Basemaps {
                 f.maxzoom = o.optInt("maxzoom", 19);
                 f.dark = o.optBoolean("dark", false);
                 f.horsLigne = o.optBoolean("horsLigne", false);
+                f.source = o.optString("source", "");
+                f.couche = o.optString("couche", "");
+                f.motsCles = o.optString("motsCles", "");
+                f.mapType = o.optString("mapType", "roadmap");
+                if (!f.source.isEmpty()) f.url = VirtualTiles.url(f.id);
+                if ("google".equals(f.source)) f.horsLigne = false; // interdit par les conditions de Google
                 fonds.add(f);
             }
         } catch (Exception e) {
@@ -58,6 +66,11 @@ final class Basemaps {
      * voir les images enregistrées.
      */
     static String styleJson(Fond f, String localTiles) {
+        return styleJson(f, localTiles, f.url);
+    }
+
+    /** onlineUrl : adresse des tuiles en ligne (variante de f.url, par ex. pour changer de clé de cache). */
+    static String styleJson(Fond f, String localTiles, String onlineUrl) {
         try {
             JSONObject style = new JSONObject();
             style.put("version", 8);
@@ -84,7 +97,7 @@ final class Basemaps {
                 }
                 JSONObject src = new JSONObject();
                 src.put("type", "raster");
-                src.put("tiles", new JSONArray().put(f.url));
+                src.put("tiles", new JSONArray().put(onlineUrl));
                 src.put("tileSize", 256);
                 src.put("maxzoom", f.maxzoom);
                 src.put("attribution", f.attribution);

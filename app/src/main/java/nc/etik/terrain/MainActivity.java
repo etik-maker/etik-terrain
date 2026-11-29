@@ -1,5 +1,7 @@
 package nc.etik.terrain;
 
+import nc.etik.terrain.core.Crs;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -70,6 +72,9 @@ public class MainActivity extends Activity {
     private Uri pendingUri;
     private TileStore tiles;
     private SurveyUi survey;
+    private TeFenua tefenua;
+    private GoogleTiles google;
+    private VirtualTiles virtual;
     private static final double OFFLINE_BUFFER_M = 50;
 
     private final LocationListener locListener = new LocationListener() {
@@ -101,7 +106,18 @@ public class MainActivity extends Activity {
         store = new PlanStore(this);
         basemaps = new Basemaps(this);
         tiles = new TileStore(new File(getFilesDir(), "tuiles"));
-        for (Basemaps.Fond f : basemaps.fonds) if (!f.url.isEmpty()) tiles.register(f.id, f.url, true);
+        tefenua = new TeFenua(getFilesDir());
+        google = new GoogleTiles(prefs);
+        virtual = new VirtualTiles(tefenua, google, prefs);
+        tiles.setVirtual(virtual);
+        for (Basemaps.Fond f : basemaps.fonds) {
+            if (f.url.isEmpty()) continue;
+            tiles.register(f.id, f.url, f.horsLigne);
+            if (!f.source.isEmpty()) virtual.register(f);
+        }
+        // les fonds calculés passent par le client HTTP de la carte
+        org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(
+                new okhttp3.OkHttpClient.Builder().addInterceptor(virtual).build());
         mapView = findViewById(R.id.map);
         overlay = findViewById(R.id.overlay);
         gpsBar = findViewById(R.id.gpsBar);
@@ -120,6 +136,7 @@ public class MainActivity extends Activity {
             @Override public void setCrosshairMode(boolean on) { crosshairMode(on); }
             @Override public void refreshTitle() { updateTitle(); }
             @Override public android.widget.Button trackButton() { return findViewById(R.id.btnTrack); }
+            @Override public Crs crs(double lon) { return currentCrs(lon); }
             @Override public boolean ensureTrackPermissions(Runnable then) { return trackPermissions(then); }
         }, overlay, new File(getFilesDir(), "releves"));
         findViewById(R.id.btnTrack).setOnClickListener(v -> survey.trackButton());
@@ -179,10 +196,19 @@ public class MainActivity extends Activity {
 
     private void applyBasemap(String id) {
         Basemaps.Fond f = basemaps.get(id);
+        if ("google".equals(f.source) && google.key().isEmpty()) {
+            askGoogleKey(f.id);
+            return;
+        }
+        if ("tefenua".equals(f.source)) checkTefenua(f);
+        if ("google".equals(f.source)) checkGoogle(f);
         prefs.edit().putString("fond", f.id).apply();
         overlay.setDarkBackground(f.dark);
         String url = f.url.isEmpty() ? null : tiles.localUrl(f.id);
-        map.setStyle(new Style.Builder().fromJson(Basemaps.styleJson(f, url)), style -> enableLocationComponent(style));
+        String online = f.url;
+        if ("tefenua".equals(f.source)) // la couche choisie fait partie de l'adresse (cache de la carte)
+            online = f.url + "?couche=" + Uri.encode(prefs.getString("tefenua_couche_" + f.id, f.couche));
+        map.setStyle(new Style.Builder().fromJson(Basemaps.styleJson(f, url, online)), style -> enableLocationComponent(style));
     }
 
     private void chooseBasemap() {
@@ -194,15 +220,130 @@ public class MainActivity extends Activity {
             names[i] = basemaps.fonds.get(i).nom;
             if (basemaps.fonds.get(i).id.equals(cur)) sel = i;
         }
+        boolean extra = BuildConfig.PF;
+        String[] items = names;
+        if (extra) {
+            items = java.util.Arrays.copyOf(names, names.length + 2);
+            items[names.length] = "⚙ Couches Te Fenua…";
+            items[names.length + 1] = "⚙ Clé Google…";
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Fond de carte")
-                .setSingleChoiceItems(names, sel, (d, w) -> {
-                    applyBasemap(basemaps.fonds.get(w).id);
+                .setSingleChoiceItems(items, sel, (d, w) -> {
                     d.dismiss();
+                    if (w == names.length) chooseTefenuaLayers();
+                    else if (w == names.length + 1) askGoogleKey(null);
+                    else applyBasemap(basemaps.fonds.get(w).id);
                 })
                 .setNegativeButton("Fermer", null)
                 .setNeutralButton("Hors ligne…", (d, w) -> showOffline())
                 .show();
+    }
+
+    // ------------------------------------------------------------------ Te Fenua et Google (version Polynésie)
+
+    /** Vérifie en tâche de fond que la couche Te Fenua de ce fond est trouvée. */
+    private void checkTefenua(Basemaps.Fond f) {
+        new Thread(() -> {
+            tefenua.ensureLoaded();
+            TeFenua.Layer l = virtual.tefenuaLayer(f);
+            boolean loaded = tefenua.isLoaded();
+            ui.post(() -> {
+                if (l == null && loaded) {
+                    Toast.makeText(this, "Couche Te Fenua introuvable pour « " + f.nom + " » : choisissez-la.", Toast.LENGTH_LONG).show();
+                    chooseTefenuaLayer(f);
+                } else if (l == null) {
+                    Toast.makeText(this, "Service Te Fenua injoignable : seules les zones enregistrées s'affichent.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+
+    private void checkGoogle(Basemaps.Fond f) {
+        new Thread(() -> {
+            String s = google.session(f.mapType);
+            if (s == null) {
+                String err = google.lastError();
+                ui.post(() -> Toast.makeText(this, err, Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void askGoogleKey(String thenFond) {
+        android.widget.EditText ed = new android.widget.EditText(this);
+        ed.setSingleLine(true);
+        ed.setHint("AIza…");
+        ed.setText(google.key());
+        TextView info = new TextView(this);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        info.setPadding(0, 0, 0, pad / 2);
+        info.setText("Les fonds Google passent par l'API officielle « Map Tiles » de Google Maps Platform : "
+                + "il faut une clé d'API d'un projet Google Cloud où cette API est activée (facturation activée, "
+                + "avec un quota gratuit chaque mois). Ces fonds ne peuvent pas être enregistrés pour le hors ligne.");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(info);
+        box.addView(ed);
+        new AlertDialog.Builder(this).setTitle("Clé Google Map Tiles").setView(box)
+                .setPositiveButton("Enregistrer", (d, w) -> {
+                    google.setKey(ed.getText().toString());
+                    if (!google.key().isEmpty()) {
+                        String id = thenFond != null ? thenFond : prefs.getString("fond", "");
+                        Basemaps.Fond f = basemaps.get(id);
+                        if (thenFond != null || "google".equals(f.source)) applyBasemap(f.id);
+                    }
+                })
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    /** Liste des fonds Te Fenua : choisir celui dont on veut changer la couche. */
+    private void chooseTefenuaLayers() {
+        List<Basemaps.Fond> list = new ArrayList<>();
+        for (Basemaps.Fond f : basemaps.fonds) if ("tefenua".equals(f.source)) list.add(f);
+        String[] n = new String[list.size()];
+        for (int i = 0; i < n.length; i++) {
+            String c = prefs.getString("tefenua_couche_" + list.get(i).id, "");
+            n[i] = list.get(i).nom + (c.isEmpty() ? "" : "\n   " + c);
+        }
+        new AlertDialog.Builder(this).setTitle("Couche Te Fenua à utiliser pour…")
+                .setItems(n, (d, w) -> chooseTefenuaLayer(list.get(w)))
+                .setNegativeButton("Fermer", null).show();
+    }
+
+    private void chooseTefenuaLayer(Basemaps.Fond f) {
+        Toast.makeText(this, "Lecture des couches Te Fenua…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<TeFenua.Layer> ls = tefenua.layers();
+            TeFenua.Layer cur = virtual.tefenuaLayer(f);
+            ui.post(() -> {
+                if (!tefenua.isLoaded() || ls.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("Te Fenua").setMessage("Impossible de lire la liste des couches de Te Fenua (réseau ?).")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                String[] n = new String[ls.size()];
+                int sel = -1;
+                for (int i = 0; i < n.length; i++) {
+                    n[i] = ls.get(i).title + "\n   " + ls.get(i).id;
+                    if (cur != null && cur.id.equals(ls.get(i).id)) sel = i;
+                }
+                new AlertDialog.Builder(this).setTitle(f.nom)
+                        .setSingleChoiceItems(n, sel, (d, w) -> {
+                            d.dismiss();
+                            prefs.edit().putString("tefenua_couche_" + f.id, ls.get(w).id).apply();
+                            // les anciennes images de ce fond ne correspondent plus
+                            new Thread(() -> tiles.clear(f.id)).start();
+                            if (f.id.equals(prefs.getString("fond", ""))) applyBasemap(f.id);
+                        })
+                        .setNeutralButton("Par défaut", (d, w) -> {
+                            prefs.edit().remove("tefenua_couche_" + f.id).apply();
+                            new Thread(() -> tiles.clear(f.id)).start();
+                            if (f.id.equals(prefs.getString("fond", ""))) applyBasemap(f.id);
+                        })
+                        .setNegativeButton("Annuler", null).show();
+            });
+        }).start();
     }
 
     // ------------------------------------------------------------------ Fonds hors ligne
@@ -374,6 +515,37 @@ public class MainActivity extends Activity {
     }
 
     private void runImport(Uri uri) {
+        if (!BuildConfig.PF) {
+            runImport(uri, Crs.LAMBERT_NC);
+            return;
+        }
+        // Polynésie : les zones UTM ont des coordonnées semblables, il faut demander la zone du plan.
+        String[] noms = new String[Crs.POLYNESIE.length];
+        int sel = 1;
+        int last = prefs.getInt("zone_utm", 3297);
+        for (int i = 0; i < noms.length; i++) {
+            Crs c = Crs.POLYNESIE[i];
+            noms[i] = c.court + " – " + ZONES_PF[i] + "  (EPSG:" + c.epsg + ")";
+            if (c.epsg == last) sel = i;
+        }
+        final int[] choix = {sel};
+        new AlertDialog.Builder(this).setTitle("Système du plan (RGPF)")
+                .setSingleChoiceItems(noms, sel, (d, w) -> choix[0] = w)
+                .setPositiveButton("Importer", (d, w) -> {
+                    Crs c = Crs.POLYNESIE[choix[0]];
+                    prefs.edit().putInt("zone_utm", c.epsg).apply();
+                    runImport(uri, c);
+                })
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    private static final String[] ZONES_PF = {
+            "îles Sous-le-Vent, Australes ouest",
+            "Tahiti, Moorea, Tuamotu ouest",
+            "Tuamotu centre et est, Marquises",
+            "Gambier, Tuamotu sud-est"};
+
+    private void runImport(Uri uri, Crs crs) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (20 * getResources().getDisplayMetrics().density);
@@ -389,7 +561,7 @@ public class MainActivity extends Activity {
         long t0 = System.currentTimeMillis();
         new Thread(() -> {
             try {
-                PlanData p = store.importDxf(uri, (step, pct) -> ui.post(() -> {
+                PlanData p = store.importDxf(uri, crs, (step, pct) -> ui.post(() -> {
                     label.setText(step + " – " + pct + " %");
                     bar.setProgress(pct);
                 }));
@@ -581,7 +753,7 @@ public class MainActivity extends Activity {
             startGps();
             if (map != null && map.getStyle() != null) enableLocationComponent(map.getStyle());
         } else if (req == REQ_LOC) {
-            gpsBar.setText("GPS : autorisation refusée (Paramètres > Applis > ETIK Terrain > Autorisations)");
+            gpsBar.setText("GPS : autorisation refusée (Paramètres > Applis > " + getString(R.string.app_name) + " > Autorisations)");
         }
     }
 
@@ -617,13 +789,22 @@ public class MainActivity extends Activity {
         Location l = lastFix;
         if (l == null) return;
         double[] xy = new double[2];
-        LambertNC.fromLonLat(l.getLongitude(), l.getLatitude(), xy);
+        Crs c = currentCrs(l.getLongitude());
+        c.fromLonLat(l.getLongitude(), l.getLatitude(), xy);
         String z = "";
         if (Build.VERSION.SDK_INT >= 34 && l.hasMslAltitude()) z = String.format(Locale.FRANCE, "  Z %.0f m", l.getMslAltitudeMeters());
         else if (l.hasAltitude()) z = String.format(Locale.FRANCE, "  Z≈%.0f m", l.getAltitude());
         String acc = l.hasAccuracy() ? String.format(Locale.FRANCE, "  ±%.0f m", l.getAccuracy()) : "";
         String src = LocationManager.GPS_PROVIDER.equals(l.getProvider()) ? "" : " (réseau)";
-        gpsBar.setText(String.format(Locale.FRANCE, "X %s  Y %s%s%s%s", fmt(xy[0]), fmt(xy[1]), z, acc, src));
+        String sys = BuildConfig.PF ? c.court + "  " : "";
+        gpsBar.setText(String.format(Locale.FRANCE, "%sX %s  Y %s%s%s%s", sys, fmt(xy[0]), fmt(xy[1]), z, acc, src));
+    }
+
+    /** Système du plan ouvert ; sans plan : Lambert NC, ou la zone UTM RGPF de la longitude. */
+    Crs currentCrs(double lon) {
+        PlanData p = overlay != null ? overlay.getPlan() : null;
+        if (p != null) return p.crs();
+        return BuildConfig.PF ? Crs.utmForLon(lon) : Crs.LAMBERT_NC;
     }
 
     private static String fmt(double v) {

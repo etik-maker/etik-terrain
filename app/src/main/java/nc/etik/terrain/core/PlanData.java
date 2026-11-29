@@ -16,7 +16,7 @@ import java.util.List;
  * taille décroissante pour n'afficher que ce qui est visible à l'échelle.
  */
 public final class PlanData {
-    public static final int FORMAT = 4;
+    public static final int FORMAT = 5;
 
     public String name = "";
     public double originMx, originMy;      // origine en Web Mercator (m)
@@ -33,6 +33,8 @@ public final class PlanData {
     public final List<Poly> polys = new ArrayList<>();
     public final List<String> xrefs = new ArrayList<>();
     public String geoSystem = "";
+    /** Système de coordonnées du plan (code EPSG). */
+    public int crs = 3163;
 
     public static final class Layer {
         public String name;
@@ -90,6 +92,7 @@ public final class PlanData {
         o.writeInt(FORMAT);
         o.writeUTF(name);
         o.writeUTF(geoSystem);
+        o.writeInt(crs);
         o.writeDouble(originMx); o.writeDouble(originMy);
         o.writeDouble(originX); o.writeDouble(originY);
         o.writeFloat(minX); o.writeFloat(minY); o.writeFloat(maxX); o.writeFloat(maxY);
@@ -143,10 +146,11 @@ public final class PlanData {
         DataInputStream in = new DataInputStream(new BufferedInputStream(is, 1 << 16));
         if (in.readInt() != 0x45544B50) throw new IOException("Fichier de plan invalide");
         int fmt = in.readInt();
-        if (fmt != FORMAT && fmt != 3) throw new IOException("Format de plan inconnu : réimporter le DXF");
+        if (fmt < 3 || fmt > FORMAT) throw new IOException("Format de plan inconnu : réimporter le DXF");
         PlanData p = new PlanData();
         p.name = in.readUTF();
         p.geoSystem = in.readUTF();
+        if (fmt >= 5) p.crs = in.readInt();
         p.originMx = in.readDouble(); p.originMy = in.readDouble();
         p.originX = in.readDouble(); p.originY = in.readDouble();
         p.minX = in.readFloat(); p.minY = in.readFloat(); p.maxX = in.readFloat(); p.maxY = in.readFloat();
@@ -212,10 +216,18 @@ public final class PlanData {
         return p;
     }
 
-    /** Coordonnées locales → Lambert NC. */
-    public void localToLambert(double lx, double ly, double[] out) {
+    public Crs crs() {
+        return Crs.byEpsg(crs);
+    }
+
+    /** Coordonnées locales → coordonnées du plan (Lambert NC ou UTM). */
+    public void localToPlan(double lx, double ly, double[] out) {
         double mx = originMx + lx, my = originMy + ly;
-        double lon = LambertNC.mercXToLon(mx), lat = LambertNC.mercYToLat(my);
-        LambertNC.fromLonLat(lon, lat, out);
+        crs().fromLonLat(LambertNC.mercXToLon(mx), LambertNC.mercYToLat(my), out);
+    }
+
+    /** Ancien nom, conservé pour compatibilité. */
+    public void localToLambert(double lx, double ly, double[] out) {
+        localToPlan(lx, ly, out);
     }
 }

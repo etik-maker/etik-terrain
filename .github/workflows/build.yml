@@ -21,16 +21,20 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Compiler
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleNcRelease assemblePfRelease --no-daemon
       - name: Renommer
-        run: cp app/build/outputs/apk/release/app-release.apk EtikTerrain.apk
+        run: |
+          cp app/build/outputs/apk/nc/release/app-nc-release.apk EtikTerrain.apk
+          cp app/build/outputs/apk/pf/release/app-pf-release.apk EtikPF_Terrain.apk
       - uses: actions/upload-artifact@v4
         with:
           name: EtikTerrain-apk
-          path: EtikTerrain.apk
+          path: |
+            EtikTerrain.apk
+            EtikPF_Terrain.apk
       - name: Publier l'APK dans la branche apk
         run: |
-          mkdir /tmp/apk && cp EtikTerrain.apk /tmp/apk/
+          mkdir /tmp/apk && cp EtikTerrain.apk EtikPF_Terrain.apk /tmp/apk/
           cd /tmp/apk
           echo "APK compilé depuis ${GITHUB_SHA} le $(date -u +%Y-%m-%dT%H:%MZ)" > VERSION.txt
           git init -q -b apk

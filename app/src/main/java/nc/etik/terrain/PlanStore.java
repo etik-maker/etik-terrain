@@ -68,7 +68,7 @@ final class PlanStore {
     }
 
     /** Importe un DXF (copie locale, lecture, conversion, enregistrement). À appeler hors du fil principal. */
-    PlanData importDxf(Uri uri, ProgressListener pl) throws IOException {
+    PlanData importDxf(Uri uri, nc.etik.terrain.core.Crs crs, ProgressListener pl) throws IOException {
         ContentResolver cr = ctx.getContentResolver();
         String name = displayName(cr, uri);
         // 1. copie locale (Dropbox et les autres fournisseurs peuvent être lents ou distants)
@@ -97,6 +97,15 @@ final class PlanStore {
             head.readTablesOnly(in);
         }
         PlanBuilder builder = new PlanBuilder();
+        builder.setCrs(crs);
+        if (head.extMin != null && head.extMax != null && crs.epsg != 3163
+                && Math.abs(head.extMax[1]) < 1e8 && Math.abs(head.extMin[1]) < 1e8) {
+            double y = (head.extMin[1] + head.extMax[1]) / 2, x = (head.extMin[0] + head.extMax[0]) / 2;
+            // emprise entièrement hors du domaine UTM sud (cas typique : plan en Lambert NC ou en local)
+            if (head.extMax[1] < 6.5e6 || head.extMin[1] > 1.0e7 || head.extMax[0] < 0 || head.extMin[0] > 1.0e6)
+                throw new IOException("Les coordonnées de ce plan (X " + Math.round(x) + ", Y " + Math.round(y)
+                        + ") ne sont pas des coordonnées UTM sud de Polynésie. Vérifiez le système du DXF.");
+        }
         if (head.extMin != null && head.extMax != null
                 && Math.abs(head.extMax[0] - head.extMin[0]) < 1e7 && Math.abs(head.extMax[0]) < 1e8) {
             builder.setOrigin((head.extMin[0] + head.extMax[0]) / 2, (head.extMin[1] + head.extMax[1]) / 2);

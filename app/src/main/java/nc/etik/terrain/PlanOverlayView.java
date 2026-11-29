@@ -258,11 +258,11 @@ public class PlanOverlayView extends View {
         });
     }
 
-    /** Position écran d'un point Lambert (pour les marqueurs). */
+    /** Position écran d'un point en coordonnées du plan. */
     PointF lambertToScreen(double x, double y) {
         if (map == null) return null;
         double[] o = new double[2];
-        LambertNC.toLonLat(x, y, o);
+        (plan != null ? plan.crs() : nc.etik.terrain.core.Crs.LAMBERT_NC).toLonLat(x, y, o);
         return map.getProjection().toScreenLocation(new LatLng(o[1], o[0]));
     }
 

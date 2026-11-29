@@ -22,8 +22,14 @@ final class TileStore {
     private final Map<String, String> templates = new ConcurrentHashMap<>();
     private final Map<String, Boolean> cacheAllowed = new ConcurrentHashMap<>();
 
+    private VirtualTiles virtual;
+
     TileStore(File root) {
         this.root = root;
+    }
+
+    void setVirtual(VirtualTiles v) {
+        virtual = v;
     }
 
     /** Déclare un fond : identifiant, modèle d'URL {z}/{x}/{y}, enregistrement autorisé. */
@@ -69,6 +75,7 @@ final class TileStore {
     private byte[] fetch(String id, int z, int x, int y) {
         String tpl = templates.get(id);
         if (tpl == null || tpl.isEmpty()) return null;
+        if (VirtualTiles.isVirtual(tpl)) return virtual == null ? null : virtual.tile(id, z, x, y);
         String url = tpl.replace("{z}", Integer.toString(z)).replace("{x}", Integer.toString(x)).replace("{y}", Integer.toString(y));
         HttpURLConnection c = null;
         try {

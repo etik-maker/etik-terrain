@@ -1,0 +1,75 @@
+{
+  "_note": "Fonds de la version Polynésie. source=tefenua : couche WMTS de Te Fenua (couche = identifiant exact, motsCles = recherche dans le titre si l'identifiant n'existe pas). source=google : API Google Map Tiles (clé à saisir dans l'appli, pas de hors ligne).",
+  "fonds": [
+    {
+      "id": "tefenua_fond",
+      "nom": "Te Fenua – Fond de plan",
+      "source": "tefenua",
+      "couche": "TEFENUA:FOND",
+      "motsCles": "fond",
+      "maxzoom": 19,
+      "dark": false,
+      "attribution": "© Te Fenua – DSI Polynésie française",
+      "horsLigne": true
+    },
+    {
+      "id": "tefenua_topo",
+      "nom": "Te Fenua – Carte topographique",
+      "source": "tefenua",
+      "motsCles": "topo",
+      "maxzoom": 19,
+      "dark": false,
+      "attribution": "© Te Fenua – DAF Polynésie française",
+      "horsLigne": true
+    },
+    {
+      "id": "tefenua_satellite",
+      "nom": "Te Fenua – Image satellite",
+      "source": "tefenua",
+      "motsCles": "satel,ortho,image,pleiade,spot,photo",
+      "maxzoom": 19,
+      "dark": true,
+      "attribution": "© Te Fenua – Polynésie française",
+      "horsLigne": true
+    },
+    {
+      "id": "google_satellite",
+      "nom": "Google – Satellite",
+      "source": "google",
+      "mapType": "satellite",
+      "maxzoom": 21,
+      "dark": true,
+      "attribution": "Google"
+    },
+    {
+      "id": "google_plan",
+      "nom": "Google – Plan",
+      "source": "google",
+      "mapType": "roadmap",
+      "maxzoom": 21,
+      "dark": false,
+      "attribution": "Google"
+    },
+    {
+      "id": "osm",
+      "nom": "OpenStreetMap",
+      "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "maxzoom": 19,
+      "dark": false,
+      "attribution": "© les contributeurs d'OpenStreetMap",
+      "horsLigne": false
+    },
+    {
+      "id": "aucun_sombre",
+      "nom": "Aucun fond (sombre)",
+      "couleur": "#1A1F24",
+      "dark": true
+    },
+    {
+      "id": "aucun_clair",
+      "nom": "Aucun fond (clair)",
+      "couleur": "#F2F2F2",
+      "dark": false
+    }
+  ]
+}
